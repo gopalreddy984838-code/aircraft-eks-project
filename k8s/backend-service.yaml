@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: aircraft-management-backend
+  namespace: aircraft-management
+spec:
+  type: ClusterIP
+  selector:
+    app: aircraft-management-backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

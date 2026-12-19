@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aircraft-management-frontend
+  namespace: aircraft-management
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: aircraft-management-frontend
+  template:
+    metadata:
+      labels:
+        app: aircraft-management-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: IMAGE_PLACEHOLDER_FRONTEND
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi

@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aircraft-management-backend
+  namespace: aircraft-management
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: aircraft-management-backend
+  template:
+    metadata:
+      labels:
+        app: aircraft-management-backend
+    spec:
+      containers:
+        - name: backend
+          image: IMAGE_PLACEHOLDER_BACKEND
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: AI_CREDITS_MODEL
+              value: "gpt-4o-mini"
+          envFrom:
+            - secretRef:
+                name: aircraft-management-secrets
+          readinessProbe:
+            httpGet:
+              path: /testing/health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /testing/health
+              port: 8000
+            initialDelaySeconds: 25
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
