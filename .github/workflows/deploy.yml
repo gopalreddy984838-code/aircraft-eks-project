@@ -1,3 +1,4 @@
+```yaml
 name: Build and Deploy Aircraft Management to EKS
 
 on:
@@ -5,6 +6,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Required permissions for GitHub OIDC authentication
 permissions:
   id-token: write
   contents: read
@@ -19,85 +21,131 @@ jobs:
   deploy:
     name: Build images and deploy to EKS
     runs-on: ubuntu-latest
+
     steps:
+      # 1. Checkout source code
       - name: Checkout source
         uses: actions/checkout@v4
 
+      # 2. Authenticate with AWS using GitHub OIDC
       - name: Configure AWS credentials using GitHub OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: GitHubActionsAircraftManagement
+          audience: sts.amazonaws.com
 
-      - name: Verify AWS identity
-        run: aws sts get-caller-identity
+      # 3. Verify AWS authentication
+      - name: Verify AWS OIDC identity
+        run: |
+          echo "Checking AWS identity..."
+          aws sts get-caller-identity
 
+      # 4. Login to Amazon ECR
       - name: Login to Amazon ECR
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      # 5. Build and push backend image
       - name: Build and push backend image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
-          docker build -t "$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG" ./backend
+
+          docker build \
+            -t "$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG" \
+            ./backend
+
           docker push "$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG"
 
+      # 6. Build and push frontend image
       - name: Build and push frontend image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
-          docker build --build-arg VITE_API_BASE_URL=/api \
-            -t "$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG" ./frontend
+
+          docker build \
+            --build-arg VITE_API_BASE_URL=/api \
+            -t "$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG" \
+            ./frontend
+
           docker push "$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG"
 
+      # 7. Configure kubectl for EKS
       - name: Configure kubectl for EKS
         run: |
-          aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
+          aws eks update-kubeconfig \
+            --region "$AWS_REGION" \
+            --name "$EKS_CLUSTER_NAME"
 
+      # 8. Create namespace and application secrets
       - name: Create application namespace and secret
         env:
           AI_CREDITS_API_KEY: ${{ secrets.AI_CREDITS_API_KEY }}
           AI_CREDITS_BASE_URL: ${{ secrets.AI_CREDITS_BASE_URL }}
         run: |
           set -euo pipefail
+
           kubectl apply -f k8s/namespace.yaml
-          test -n "$AI_CREDITS_API_KEY" || { echo "Missing AI_CREDITS_API_KEY GitHub secret"; exit 1; }
-          test -n "$AI_CREDITS_BASE_URL" || { echo "Missing AI_CREDITS_BASE_URL GitHub secret"; exit 1; }
+
+          test -n "$AI_CREDITS_API_KEY" || {
+            echo "Missing AI_CREDITS_API_KEY GitHub secret"
+            exit 1
+          }
+
+          test -n "$AI_CREDITS_BASE_URL" || {
+            echo "Missing AI_CREDITS_BASE_URL GitHub secret"
+            exit 1
+          }
+
           kubectl -n "$K8S_NAMESPACE" create secret generic aircraft-management-secrets \
             --from-literal=AI_CREDITS_API_KEY="$AI_CREDITS_API_KEY" \
             --from-literal=AI_CREDITS_BASE_URL="$AI_CREDITS_BASE_URL" \
             --dry-run=client -o yaml | kubectl apply -f -
 
+      # 9. Deploy backend
       - name: Deploy backend
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
+
           sed "s|IMAGE_PLACEHOLDER_BACKEND|$REGISTRY/$ECR_REPOSITORY:backend-$IMAGE_TAG|g" \
             k8s/backend-deployment.yaml | kubectl apply -f -
-          kubectl apply -f k8s/backend-service.yaml
-          kubectl rollout status deployment/aircraft-management-backend \
-            -n "$K8S_NAMESPACE" --timeout=240s
 
+          kubectl apply -f k8s/backend-service.yaml
+
+          kubectl rollout status deployment/aircraft-management-backend \
+            -n "$K8S_NAMESPACE" \
+            --timeout=240s
+
+      # 10. Deploy frontend
       - name: Deploy frontend
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
+
           sed "s|IMAGE_PLACEHOLDER_FRONTEND|$REGISTRY/$ECR_REPOSITORY:frontend-$IMAGE_TAG|g" \
             k8s/frontend-deployment.yaml | kubectl apply -f -
-          kubectl apply -f k8s/frontend-service.yaml
-          kubectl rollout status deployment/aircraft-management-frontend \
-            -n "$K8S_NAMESPACE" --timeout=240s
 
+          kubectl apply -f k8s/frontend-service.yaml
+
+          kubectl rollout status deployment/aircraft-management-frontend \
+            -n "$K8S_NAMESPACE" \
+            --timeout=240s
+
+      # 11. Show deployment status
       - name: Show deployment status and LoadBalancer
         run: |
-          kubectl get deployments,pods,services -n "$K8S_NAMESPACE" -o wide
+          kubectl get deployments,pods,services \
+            -n "$K8S_NAMESPACE" \
+            -o wide
+```
